@@ -1,0 +1,23 @@
+{
+  "currency": "EGP",
+  "settings": {"markup_pct": 20, "vat_pct": 14, "waste_pct": 10, "labor_per_unit": 250, "company": "Tender Kitchen", "client": "", "project": ""},
+  "materials": [
+    {"id": "carcass_18", "name": "Carcass board MDF/Melamine 18mm", "unit": "m2", "price": 450},
+    {"id": "back_8", "name": "Back panel HDF 8mm", "unit": "m2", "price": 150},
+    {"id": "door_hpl", "name": "Door/front panel HPL 18mm", "unit": "m2", "price": 900},
+    {"id": "door_acrylic", "name": "Door/front panel Acrylic 18mm", "unit": "m2", "price": 1400},
+    {"id": "edge_2", "name": "Edge banding 2mm", "unit": "m", "price": 12},
+    {"id": "top_granite", "name": "Countertop granite", "unit": "m", "price": 2500}
+  ],
+  "accessories": [
+    {"id": "hinge", "name": "Soft-close hinge", "unit": "pcs", "price": 55},
+    {"id": "slide", "name": "Drawer slide soft-close (pair)", "unit": "pair", "price": 220},
+    {"id": "handle", "name": "Handle", "unit": "pcs", "price": 70},
+    {"id": "leg", "name": "Adjustable leg", "unit": "pcs", "price": 18},
+    {"id": "shelfpin", "name": "Shelf pin", "unit": "pcs", "price": 2},
+    {"id": "hanger", "name": "Wall hanger bracket", "unit": "pcs", "price": 45},
+    {"id": "cam", "name": "Cam & dowel connector set", "unit": "pcs", "price": 4},
+    {"id": "bin", "name": "Pull-out waste bin", "unit": "pcs", "price": 900},
+    {"id": "cargo", "name": "Pull-out cargo basket", "unit": "pcs", "price": 2500}
+  ]
+}

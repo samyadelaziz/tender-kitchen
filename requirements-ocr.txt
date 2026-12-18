@@ -1,0 +1,3 @@
+# Optional: enables reading dimensions from PNG/JPG images (needs ~1GB RAM; skip on small free hosts)
+rapidocr
+onnxruntime
