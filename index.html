@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Tender Kitchen – Quotation Builder</title>
+<style>
+*{box-sizing:border-box}body{font-family:Segoe UI,Arial,sans-serif;margin:0;background:#f3f4f7;color:#222}
+header{background:#1f3864;color:#fff;padding:12px 20px;display:flex;justify-content:space-between;align-items:center}
+nav button{background:none;border:0;color:#cfd8ee;padding:8px 14px;font-size:15px;cursor:pointer}
+nav button.on{color:#fff;border-bottom:3px solid #ffc107}
+main{padding:16px 20px}section{display:none}section.on{display:block}
+.card{background:#fff;border-radius:8px;padding:14px;margin-bottom:14px;box-shadow:0 1px 3px #0002}
+table{border-collapse:collapse;width:100%;font-size:13px}th,td{border:1px solid #ddd;padding:4px 6px;text-align:left}
+th{background:#e8ecf5}input,select{padding:4px;font-size:13px;max-width:100%}td input{width:100%}
+input[type=number]{width:80px}button.b{background:#1f3864;color:#fff;border:0;padding:8px 14px;border-radius:5px;cursor:pointer;margin:2px}
+button.g{background:#2e7d32}button.r{background:#c62828}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:8px}
+.grid label{font-size:12px;display:flex;flex-direction:column}
+.pages img{max-width:100%;border:1px solid #ccc;margin:6px 0}
+.big{font-size:22px;font-weight:bold;color:#1f3864}.num{text-align:right}
+.unit{border-left:5px solid #1f3864}
+.tag{background:#ffc107;border-radius:3px;padding:1px 6px;font-size:11px}
+pre{white-space:pre-wrap;max-height:260px;overflow:auto;background:#f7f7f7;padding:6px;font-size:12px}
+</style></head><body>
+<header><b style="font-size:18px">🍽 Tender Kitchen – Carcass Quotation Builder</b>
+<nav><button data-t="import" class="on">1. Import PDF</button><button data-t="units">2. Units</button>
+<button data-t="prices">3. Prices & Settings</button><button data-t="quote">4. Quotation</button></nav></header>
+<main>
+<section id="import" class="on">
+<div class="card"><h3>Upload 3D model PDF</h3>
+<input type="file" id="pdf" accept=".pdf,.png,.jpg,.jpeg,.webp"> <button class="b" onclick="upload()">Extract details</button>
+<span id="st"></span>
+<p style="font-size:13px;color:#555">The app reads dimension labels (e.g. <code>600x720x560</code> as W×H×D, or <code>W600 H720 D560</code>) and keywords (wall/tall, doors, drawers, shelves) from the PDF. Review and fix everything in the Units tab. You can also add units manually.</p></div>
+<div class="card"><h3>Extracted text (check what was detected)</h3><pre id="raw">–</pre></div>
+<div class="card pages" id="pages"></div>
+</section>
+
+<section id="units">
+<button class="b g" onclick="addUnit()">+ Add unit</button>
+<div id="ulist"></div></section>
+
+<section id="prices">
+<div class="card"><h3>Settings</h3><div class="grid" id="sets"></div></div>
+<div class="card"><h3>Materials</h3><table id="mt"></table><button class="b" onclick="addRow('materials')">+ Material</button></div>
+<div class="card"><h3>Accessories</h3><table id="at"></table><button class="b" onclick="addRow('accessories')">+ Accessory</button></div>
+<button class="b g" onclick="savePrices()">Save prices</button> <span id="ps"></span></section>
+
+<section id="quote">
+<div class="card"><button class="b g" onclick="exportXlsx()">⬇ Download Excel quotation</button>
+<div id="sum"></div></div>
+<div class="card"><h3>Unit pricing</h3><table id="qt"></table></div>
+<div class="card"><h3>Materials & accessories bill</h3><table id="bt"></table></div>
+</section>
+</main>
+<script src="https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js"></script>
+<script src="app.js"></script>
+<script>
+let S={prices:null,units:[]},calcR=null;
+const $=id=>document.getElementById(id);
+document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>show(b.dataset.t));
+function show(t){document.querySelectorAll('section').forEach(s=>s.classList.toggle('on',s.id==t));
+ document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('on',b.dataset.t==t));
+ if(t=='units')renderUnits(); if(t=='quote')recalc();}
+async function init(){S.prices=JSON.parse(localStorage.getItem('prices')||'null')||JSON.parse(JSON.stringify(DEFAULT_PRICES));
+ const sv=localStorage.getItem('units');if(sv)S.units=JSON.parse(sv);renderPrices();renderUnits();}
+function persist(){localStorage.setItem('units',JSON.stringify(S.units));}
+async function upload(){const f=$('pdf').files[0];if(!f)return alert('Choose a PDF');
+ $('st').textContent=' reading... (images use OCR, first time may take a minute)';let r;
+ try{r=/\.pdf$/i.test(f.name)?await readPdf(f):await readImage(f);}catch(e){$('st').textContent=' error: '+e.message;return;}
+ $('pages').innerHTML=r.pages.map(p=>`<img src="${p}">`).join('');
+ $('raw').textContent=r.text.map((l,i)=>`--- page ${i+1} ---\n`+l.join('\n')).join('\n');
+ const n=r.units.length;
+ if(n&&confirm(n+' unit(s) detected. Replace current units list with them?'))S.units=[];
+ r.units.forEach(u=>S.units.push(newUnit(u)));persist();
+ $('st').textContent=n?` ${n} unit(s) detected – go to Units tab`:' no dimension labels found – add units manually';
+ if(n)show('units');}
+function newUnit(o={}){return Object.assign({name:'Unit '+(S.units.length+1),type:'base',w:600,h:720,d:560,qty:1,thickness:18,
+ doors:1,drawers:0,shelves:1,back:true,plinth:100,drawer_front_h:200,carcass_mat:'carcass_18',back_mat:'back_8',
+ door_mat:'door_hpl',edge_mat:'edge_2',countertop:'',acc:{}},o);}
+function addUnit(){S.units.push(newUnit());persist();renderUnits();}
+function delUnit(i){S.units.splice(i,1);persist();renderUnits();}
+function dupUnit(i){S.units.splice(i+1,0,JSON.parse(JSON.stringify(S.units[i])));persist();renderUnits();}
+const opts=(list,sel,empty)=>(empty?'<option value="">none</option>':'')+list.map(m=>`<option value="${m.id}" ${m.id==sel?'selected':''}>${m.name} (${m.price}/${m.unit})</option>`).join('');
+function setU(i,k,v,num){S.units[i][k]=num?(v===''?0:+v):v;if(k=='type'){const u=S.units[i];u.plinth=u.type=='wall'?0:100;}persist();
+ if(['type'].includes(k))renderUnits();else calcOne(i);}
+function setAcc(i,id,v){if(v==='')delete S.units[i].acc[id];else S.units[i].acc[id]=+v;persist();calcOne(i);}
+async function recalc(){calcR=calcProject(S);renderQuote();return calcR;}
+async function calcOne(i){const r=await recalc();showUnitCalc(i,r);}
+function showUnitCalc(i,r){const c=r.units[i];const el=$('calc'+i);if(!el)return;
+ el.innerHTML=`<details><summary>Cut list (${c.panels.length} parts) & cost lines</summary><table><tr><th>Part</th><th>L</th><th>W</th><th>Qty</th><th>Material</th></tr>`+
+ c.panels.map(p=>`<tr><td>${p.name}</td><td>${p.l}</td><td>${p.w}</td><td>${p.qty}</td><td>${p.material}</td></tr>`).join('')+
+ `</table><table style="margin-top:6px"><tr><th>Item</th><th>Qty</th><th>Price</th><th>Total</th></tr>`+
+ c.lines.map(l=>`<tr><td>${l.name}</td><td>${l.qty} ${l.unit}</td><td>${l.price}</td><td class=num>${l.total.toFixed(2)}</td></tr>`).join('')+`</table></details>`;
+ $('cost'+i).textContent=c.unit_cost.toFixed(2)+' (×'+c.qty+' = '+c.line_total.toFixed(2)+')';
+ // placeholders for auto accessories
+ S.prices.accessories.forEach(a=>{const e=$(`acc${i}_${a.id}`);if(e)e.placeholder=c.auto_acc[a.id]??0;});}
+async function renderUnits(){const P=S.prices;
+ $('ulist').innerHTML=S.units.map((u,i)=>`<div class="card unit">${u.source?`<div style="font-size:12px;color:#a60">Detected from: ${u.source}</div>`:''}<div class="grid">
+ <label>Name<input value="${u.name}" onchange="setU(${i},'name',this.value)"></label>
+ <label>Type<select onchange="setU(${i},'type',this.value)">${['base','wall','tall'].map(t=>`<option ${t==u.type?'selected':''}>${t}</option>`).join('')}</select></label>
+ <label>Width mm<input type=number value="${u.w}" onchange="setU(${i},'w',this.value,1)"></label>
+ <label>Height mm<input type=number value="${u.h}" onchange="setU(${i},'h',this.value,1)"></label>
+ <label>Depth mm<input type=number value="${u.d}" onchange="setU(${i},'d',this.value,1)"></label>
+ <label>Board thickness<input type=number value="${u.thickness}" onchange="setU(${i},'thickness',this.value,1)"></label>
+ <label>Plinth height<input type=number value="${u.plinth}" onchange="setU(${i},'plinth',this.value,1)"></label>
+ <label>Quantity<input type=number value="${u.qty}" onchange="setU(${i},'qty',this.value,1)"></label>
+ <label>Doors<input type=number value="${u.doors}" onchange="setU(${i},'doors',this.value,1)"></label>
+ <label>Drawers<input type=number value="${u.drawers}" onchange="setU(${i},'drawers',this.value,1)"></label>
+ <label>Shelves<input type=number value="${u.shelves}" onchange="setU(${i},'shelves',this.value,1)"></label>
+ <label>Drawer front height<input type=number value="${u.drawer_front_h}" onchange="setU(${i},'drawer_front_h',this.value,1)"></label>
+ <label>Back panel<select onchange="setU(${i},'back',this.value=='1')"><option value=1 ${u.back?'selected':''}>Yes</option><option value=0 ${u.back?'':'selected'}>No</option></select></label>
+ <label>Carcass material<select onchange="setU(${i},'carcass_mat',this.value)">${opts(P.materials,u.carcass_mat)}</select></label>
+ <label>Back material<select onchange="setU(${i},'back_mat',this.value)">${opts(P.materials,u.back_mat)}</select></label>
+ <label>Door/front material<select onchange="setU(${i},'door_mat',this.value)">${opts(P.materials,u.door_mat)}</select></label>
+ <label>Edge banding<select onchange="setU(${i},'edge_mat',this.value)">${opts(P.materials,u.edge_mat)}</select></label>
+ <label>Countertop (base only)<select onchange="setU(${i},'countertop',this.value)">${opts(P.materials,u.countertop,1)}</select></label>
+ </div>
+ <details><summary>Accessories (leave blank = automatic quantity)</summary><div class="grid">
+ ${P.accessories.map(a=>`<label>${a.name}<input type=number id="acc${i}_${a.id}" value="${u.acc[a.id]??''}" onchange="setAcc(${i},'${a.id}',this.value)"></label>`).join('')}</div></details>
+ <p>Unit cost: <b id="cost${i}">…</b>
+ <button class="b" onclick="dupUnit(${i})">Duplicate</button><button class="b r" onclick="delUnit(${i})">Delete</button></p>
+ <div id="calc${i}"></div></div>`).join('')||'<p>No units yet. Import a PDF or add a unit.</p>';
+ if(S.units.length){const r=await recalc();S.units.forEach((_,i)=>showUnitCalc(i,r));}}
+function renderPrices(){const s=S.prices.settings;
+ const lab={company:'Company',client:'Client',project:'Project',markup_pct:'Markup %',vat_pct:'VAT %',waste_pct:'Waste %',labor_per_unit:'Labor per unit'};
+ $('sets').innerHTML=Object.keys(lab).map(k=>`<label>${lab[k]}<input value="${s[k]??''}" onchange="S.prices.settings['${k}']=${['company','client','project'].includes(k)?'this.value':'+this.value'}"></label>`).join('');
+ ['materials','accessories'].forEach(k=>{$((k=='materials'?'mt':'at')).innerHTML='<tr><th>ID</th><th>Name</th><th>Unit</th><th>Price (EGP)</th><th></th></tr>'+
+  S.prices[k].map((m,i)=>`<tr><td><input value="${m.id}" onchange="S.prices['${k}'][${i}].id=this.value"></td><td><input value="${m.name}" onchange="S.prices['${k}'][${i}].name=this.value"></td>
+  <td><input value="${m.unit}" onchange="S.prices['${k}'][${i}].unit=this.value"></td><td><input type=number value="${m.price}" onchange="S.prices['${k}'][${i}].price=+this.value"></td>
+  <td><button class="b r" onclick="S.prices['${k}'].splice(${i},1);renderPrices()">x</button></td></tr>`).join('');});}
+function addRow(k){S.prices[k].push({id:'item'+Date.now()%100000,name:'New item',unit:'pcs',price:0});renderPrices();}
+async function savePrices(){localStorage.setItem('prices',JSON.stringify(S.prices));$('ps').textContent=' saved ✔';renderUnits();}
+function renderQuote(){if(!calcR)return;const m=calcR.summary,f=x=>x.toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2});
+ $('sum').innerHTML=`<table style="max-width:420px;margin-top:10px">${[['Materials & accessories',m.materials],['Labor',m.labor],['Total cost',m.cost],['Markup',m.markup],['Subtotal',m.subtotal],['VAT',m.vat]].map(r=>`<tr><td>${r[0]}</td><td class=num>${f(r[1])}</td></tr>`).join('')}
+ <tr><td><b>GRAND TOTAL (EGP)</b></td><td class="num big">${f(m.grand)}</td></tr></table>`;
+ const mk=1+S.prices.settings.markup_pct/100,lb=S.prices.settings.labor_per_unit;
+ $('qt').innerHTML='<tr><th>Unit</th><th>W×H×D</th><th>Qty</th><th>Unit price</th><th>Total</th></tr>'+S.units.map((u,i)=>{const c=calcR.units[i],up=(c.unit_cost+lb)*mk;
+  return `<tr><td>${u.name}</td><td>${u.w}×${u.h}×${u.d}</td><td>${c.qty}</td><td class=num>${f(up)}</td><td class=num>${f(up*c.qty)}</td></tr>`}).join('');
+ $('bt').innerHTML='<tr><th>Type</th><th>Item</th><th>Qty</th><th>Price</th><th>Total</th></tr>'+calcR.bom.map(l=>`<tr><td>${l.kind}</td><td>${l.name}</td><td>${(+l.qty.toFixed(2))} ${l.unit}</td><td class=num>${f(l.price)}</td><td class=num>${f(l.total)}</td></tr>`).join('');}
+async function exportXlsx(){if(!S.units.length)return alert('No units');const buf=await buildExcel(S,calcProject(S));
+ const b=new Blob([buf],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}),a=document.createElement('a');a.href=URL.createObjectURL(b);a.download='Kitchen_Quotation.xlsx';a.click();}
+init();
+</script></body></html>
